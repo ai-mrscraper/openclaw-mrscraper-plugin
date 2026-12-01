@@ -99,7 +99,9 @@ MrScraper account's results. This tool also sends `html=true` and
 `cookies` (on this tool, `mrscraper_scrape_markdown`, and
 `mrscraper_get_screenshot`) is only for the user's own session cookies, which
 they give you, for sites they are allowed to access. Never sign in to a site or
-ask the user for a password.
+ask the user for a password. The plugin sends `cookies` to MrScraper in a
+`Cookie` request header, never in the URL; give them as `name=value` pairs
+separated by semicolons, on one line and in printable ASCII.
 
 ## mrscraper_scrape_markdown
 

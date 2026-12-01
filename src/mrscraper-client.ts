@@ -48,13 +48,16 @@ const DEFAULT_SCRAPE_JSON_PROMPT = "Extract all data as complete as possible.";
 // The API edge refuses longer request URLs, so a longer Scrape JSON request goes by POST.
 const MAX_GET_URL_CHARS = 8_000;
 const COUNTRY_CODE_PATTERN = /^[a-z]{2}$/i;
+// cookies travels as the Cookie request header, so it must fit on one line of printable ASCII.
+const COOKIE_HEADER_PATTERN = /^[\t\x20-\x7e]+$/;
 // full, top, or <width>x<height> with an optional -<zoom> percent.
 const SCREENSHOT_PATTERN = /^(full|top|[0-9]{3,4}x[0-9]{3,4}(-[0-9]{2,3})?)$/;
 const SCRAPER_API_ENDPOINT = `${DEFAULT_MRSCRAPER_SCRAPER_API_BASE_URL}/`;
 
 /**
  * Page inputs of the Scraper API. Unset, timeout sends 300, warmStart and blockResources false, and
- * maxAge 0; the other inputs are sent only when set.
+ * maxAge 0; the other inputs are sent only when set. cookies goes in the Cookie request header, never
+ * in the URL.
  */
 export type MrScraperPageParams = {
   cfg?: OpenClawConfig;
@@ -447,8 +450,10 @@ function screenshotInput(name: string, value: string): string {
 }
 
 function cookiesInput(name: string, value: string): string {
-  if (!value.trim()) {
-    throw new Error(`MrScraper ${name} cookies must be a non-empty string.`);
+  if (!value.trim() || !COOKIE_HEADER_PATTERN.test(value)) {
+    throw new Error(
+      `MrScraper ${name} cookies must be name=value pairs separated by semicolons, on one line and in printable ASCII (URL-encode other characters).`,
+    );
   }
   return value;
 }
@@ -512,10 +517,16 @@ async function callScraperApi(params: {
   timeoutSeconds: number;
   maxBytes: number;
   signal?: AbortSignal;
+  /** Sent as the Cookie request header, never in the URL. */
+  cookies?: string;
   /** JSON body of a POST; without one the request is a GET. */
   body?: Record<string, unknown>;
 }): Promise<{ body: string; json: boolean }> {
   const apiToken = normalizeSecretInput(requireMrScraperApiToken(params.cfg, params.consumer));
+  const headers: Record<string, string> = {
+    "x-api-token": apiToken,
+    ...(params.cookies === undefined ? {} : { cookie: params.cookies }),
+  };
   return await withStrictWebToolsEndpoint(
     {
       url: params.url,
@@ -524,10 +535,10 @@ async function callScraperApi(params: {
       init: params.body
         ? {
             method: "POST",
-            headers: { "content-type": "application/json", "x-api-token": apiToken },
+            headers: { "content-type": "application/json", ...headers },
             body: JSON.stringify(params.body),
           }
-        : { headers: { "x-api-token": apiToken } },
+        : { headers },
     },
     async ({ response }) => {
       if (!response.ok) {
@@ -586,7 +597,6 @@ export async function runMrScraperFetchHtml(
       maxAge: page.maxAge,
       maxRetries: page.maxRetries,
       screenshot,
-      cookies: page.cookies,
     },
     resolveEndpoint({
       baseUrl: resolveMrScraperFetchBaseUrl(params.cfg),
@@ -605,6 +615,7 @@ export async function runMrScraperFetchHtml(
     timeoutSeconds: pageDeadlineSeconds(page.timeout),
     maxBytes: screenshot ? MAX_SCREENSHOT_RESPONSE_BYTES : MAX_PAGE_RESPONSE_BYTES,
     signal: params.signal,
+    cookies: page.cookies,
   });
   // With a screenshot, the API answers JSON holding the html and the base64 image. Without one it
   // passes the page through, and a JSON page keeps its application/json content type.
@@ -662,7 +673,6 @@ export async function runMrScraperScrapeMarkdown(
     tokenCap: page.tokenCap,
     maxAge: page.maxAge,
     maxRetries: page.maxRetries,
-    cookies: page.cookies,
   });
 
   const start = Date.now();
@@ -674,6 +684,7 @@ export async function runMrScraperScrapeMarkdown(
     timeoutSeconds: pageDeadlineSeconds(page.timeout),
     maxBytes: MAX_PAGE_RESPONSE_BYTES,
     signal: params.signal,
+    cookies: page.cookies,
   });
   const record = response.json
     ? parseJsonObject(response.body, "MrScraper Scrape Markdown")
@@ -714,7 +725,6 @@ export async function runMrScraperGetScreenshot(
     tokenCap: page.tokenCap,
     maxAge: page.maxAge,
     maxRetries: page.maxRetries,
-    cookies: page.cookies,
   });
 
   const start = Date.now();
@@ -726,6 +736,7 @@ export async function runMrScraperGetScreenshot(
     timeoutSeconds: pageDeadlineSeconds(page.timeout),
     maxBytes: MAX_SCREENSHOT_RESPONSE_BYTES,
     signal: params.signal,
+    cookies: page.cookies,
   });
   const image = screenshotImage(
     parseJsonObject(response.body, "MrScraper Get Screenshot").screenshot,
