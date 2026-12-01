@@ -168,7 +168,7 @@ describe("MrScraper Scrape HTML requests", () => {
     expect(options.timeoutSeconds).toBe(330);
   });
 
-  it("sends every input that is set, in the spec order, and waits timeout + 30 seconds", async () => {
+  it("sends every input that is set, in the spec order, cookies in a Cookie header, and waits timeout + 30 seconds", async () => {
     await runMrScraperFetchHtml({
       cfg: config,
       url: "https://example.com/products",
@@ -187,8 +187,11 @@ describe("MrScraper Scrape HTML requests", () => {
 
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fproducts&html=true&markdown=false&browserRendering=true&timeout=120&warmStart=true&blockResources=false&waitForSelector=%23results&geoCode=gb&saveResult=true&tokenCap=500&maxAge=86400000&maxRetries=2&screenshot=true&cookies=session%3Dabc123%3B+theme%3Ddark",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fproducts&html=true&markdown=false&browserRendering=true&timeout=120&warmStart=true&blockResources=false&waitForSelector=%23results&geoCode=gb&saveResult=true&tokenCap=500&maxAge=86400000&maxRetries=2&screenshot=true",
     );
+    expect(options.init).toEqual({
+      headers: { "x-api-token": "test-token", cookie: "session=abc123; theme=dark" },
+    });
     expect(options.timeoutSeconds).toBe(150);
   });
 
@@ -305,6 +308,8 @@ describe("MrScraper Scrape HTML requests", () => {
     ["tokenCap", { tokenCap: 1.5 }],
     ["waitForSelector", { waitForSelector: "x".repeat(501) }],
     ["cookies", { cookies: " " }],
+    ["cookies", { cookies: "session=abc123\r\nx-injected: 1" }],
+    ["cookies", { cookies: "price=€1" }],
     ["url", { url: "example.com" }],
     ["url", { url: "ftp://example.com/file" }],
   ])("rejects an invalid %s before calling the API", async (name, input) => {
@@ -340,7 +345,7 @@ describe("MrScraper Scrape Markdown requests", () => {
     });
   });
 
-  it("sends every input that is set, in the spec order, and waits timeout + 30 seconds", async () => {
+  it("sends every input that is set, in the spec order, cookies in a Cookie header, and waits timeout + 30 seconds", async () => {
     await runMrScraperScrapeMarkdown({
       cfg: config,
       url: "https://example.com/docs",
@@ -359,8 +364,9 @@ describe("MrScraper Scrape Markdown requests", () => {
     // waitForSelector sends browserRendering=true even though false was chosen.
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fdocs&markdown=true&html=false&screenshot=false&browserRendering=true&timeout=90&warmStart=false&blockResources=true&waitForSelector=main&geoCode=de&saveResult=true&tokenCap=0&maxAge=3600000&maxRetries=0&cookies=lang%3Den",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fdocs&markdown=true&html=false&screenshot=false&browserRendering=true&timeout=90&warmStart=false&blockResources=true&waitForSelector=main&geoCode=de&saveResult=true&tokenCap=0&maxAge=3600000&maxRetries=0",
     );
+    expect(options.init).toEqual({ headers: { "x-api-token": "test-token", cookie: "lang=en" } });
     expect(options.timeoutSeconds).toBe(120);
   });
 
@@ -423,7 +429,7 @@ describe("MrScraper Get Screenshot requests", () => {
     });
   });
 
-  it("sends every input that is set, in the spec order, and waits timeout + 30 seconds", async () => {
+  it("sends every input that is set, in the spec order, cookies in a Cookie header, and waits timeout + 30 seconds", async () => {
     await runMrScraperGetScreenshot({
       cfg: config,
       url: "https://example.com",
@@ -439,8 +445,11 @@ describe("MrScraper Get Screenshot requests", () => {
 
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&screenshot=1280x800-75&html=false&markdown=false&browserRendering=true&timeout=60&waitForSelector=%23hero&geoCode=gb&saveResult=true&tokenCap=1000&maxAge=0&maxRetries=3&cookies=session%3Dabc123",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&screenshot=1280x800-75&html=false&markdown=false&browserRendering=true&timeout=60&waitForSelector=%23hero&geoCode=gb&saveResult=true&tokenCap=1000&maxAge=0&maxRetries=3",
     );
+    expect(options.init).toEqual({
+      headers: { "x-api-token": "test-token", cookie: "session=abc123" },
+    });
     expect(options.timeoutSeconds).toBe(90);
   });
 
@@ -469,6 +478,30 @@ describe("MrScraper Get Screenshot requests", () => {
     await expect(
       runMrScraperGetScreenshot({ cfg: config, url: "https://example.com" }),
     ).rejects.toThrow("MrScraper Get Screenshot response has no screenshot.");
+  });
+});
+
+describe("MrScraper cookies", () => {
+  it.each([
+    ["Scrape HTML", runMrScraperFetchHtml, () => new Response("<p>x</p>")],
+    [
+      "Scrape Markdown",
+      runMrScraperScrapeMarkdown,
+      () => new Response("# x", { headers: { "content-type": "text/markdown" } }),
+    ],
+    ["Get Screenshot", runMrScraperGetScreenshot, () => Response.json({ screenshot: "iVBORw0KGgo=" })],
+  ])("%s sends cookies in a Cookie request header and never in the URL", async (_name, run, page) => {
+    request.mockImplementation(async (_options, handle) => handle({ response: page() }));
+
+    await run({ cfg: config, url: "https://httpbin.org/cookies", cookies: "session=abc123; theme=dark" });
+
+    const options = request.mock.calls[0]?.[0];
+    expect(options.init.headers).toEqual({
+      "x-api-token": "test-token",
+      cookie: "session=abc123; theme=dark",
+    });
+    expect(new URL(options.url).searchParams.has("cookies")).toBe(false);
+    expect(options.url).not.toContain("abc123");
   });
 });
 
