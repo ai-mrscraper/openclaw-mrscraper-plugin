@@ -32,7 +32,7 @@ const MAX_PLATFORM_RESPONSE_BYTES = 5_000_000;
 const MAX_ERROR_RESPONSE_BYTES = 64_000;
 const MAX_ERROR_DETAIL_CHARS = 1_000;
 const MAX_SEARCH_RESPONSE_BYTES = 1_000_000;
-// The API scrapes for up to 300 seconds when no timeout is sent; the HTTP deadline adds 30.
+// A page request sends timeout 300 unless set; its HTTP deadline adds 30 seconds.
 const DEFAULT_PAGE_TIMEOUT_SECONDS = 300;
 const PAGE_DEADLINE_MARGIN_SECONDS = 30;
 const MAX_PAGE_TIMEOUT_SECONDS = 330;
@@ -43,6 +43,8 @@ const MAX_WAIT_FOR_SELECTOR_CHARS = 500;
 const MAX_SEARCH_QUERY_CHARS = 1_000;
 const MIN_SEARCH_RESULTS = 10;
 const MAX_SEARCH_RESULTS = 100;
+const DEFAULT_SEARCH_RESULTS = 10;
+const DEFAULT_SCRAPE_JSON_PROMPT = "Extract all data as complete as possible.";
 // The API edge refuses longer request URLs, so a longer Scrape JSON request goes by POST.
 const MAX_GET_URL_CHARS = 8_000;
 const COUNTRY_CODE_PATTERN = /^[a-z]{2}$/i;
@@ -50,7 +52,10 @@ const COUNTRY_CODE_PATTERN = /^[a-z]{2}$/i;
 const SCREENSHOT_PATTERN = /^(full|top|[0-9]{3,4}x[0-9]{3,4}(-[0-9]{2,3})?)$/;
 const SCRAPER_API_ENDPOINT = `${DEFAULT_MRSCRAPER_SCRAPER_API_BASE_URL}/`;
 
-/** Page inputs from the MrScraper API docs. Each is sent only when set; maxAge is 0 unless set. */
+/**
+ * Page inputs of the Scraper API. Unset, timeout sends 300, warmStart and blockResources false, and
+ * maxAge 0; the other inputs are sent only when set.
+ */
 export type MrScraperPageParams = {
   cfg?: OpenClawConfig;
   url: string;
@@ -62,11 +67,14 @@ export type MrScraperPageParams = {
   geoCode?: string;
   maxAge?: number;
   maxRetries?: number;
+  tokenCap?: number;
+  cookies?: string;
   signal?: AbortSignal;
 };
 
 export type MrScraperFetchHtmlParams = MrScraperPageParams & {
-  screenshot?: string;
+  /** Defaults to false; true also sends browserRendering=true. */
+  screenshot?: boolean;
   maxChars?: number;
   extractMode?: "markdown" | "text";
 };
@@ -87,7 +95,8 @@ export type MrScraperScrapeBrandParams = {
   signal?: AbortSignal;
 };
 
-export type MrScraperScrapeJsonParams = MrScraperPageParams & {
+export type MrScraperScrapeJsonParams = Omit<MrScraperPageParams, "cookies"> & {
+  /** Defaults to "Extract all data as complete as possible." */
   prompt?: string;
   /** Defaults to true. */
   html?: boolean;
@@ -102,7 +111,7 @@ export type MrScraperWebSearchParams = {
   cfg?: OpenClawConfig;
   query: string;
   country?: string;
-  /** Results to ask the API for, 10 to 100. Unset leaves the API default of 10. */
+  /** Results to ask the API for, 10 to 100. Defaults to 10. */
   numResults?: number;
   /** Results to keep from the response. */
   count?: number;
@@ -437,29 +446,43 @@ function screenshotInput(name: string, value: string): string {
   return value;
 }
 
-// Validated page inputs. Each one is undefined when unset, so it is not sent and the API default
-// applies, except maxAge, which is 0 (always scrape fresh) unless set.
+function cookiesInput(name: string, value: string): string {
+  if (!value.trim()) {
+    throw new Error(`MrScraper ${name} cookies must be a non-empty string.`);
+  }
+  return value;
+}
+
+// Validated page inputs. Unset, timeout is 300, warmStart and blockResources are false, and maxAge
+// is 0 (always fetch fresh); the other inputs stay undefined, so they are not sent. waitForSelector
+// needs a rendered page, so setting it sends browserRendering=true.
 function pageInputs(name: string, params: MrScraperPageParams) {
+  const waitForSelector =
+    params.waitForSelector === undefined
+      ? undefined
+      : waitForSelectorInput(name, params.waitForSelector);
   return {
     url: pageUrlInput(name, params.url),
-    browserRendering: params.browserRendering,
-    timeout:
-      params.timeout === undefined
-        ? undefined
-        : integerInput(`${name} timeout`, params.timeout, 1, MAX_PAGE_TIMEOUT_SECONDS),
-    warmStart: params.warmStart,
-    blockResources: params.blockResources,
-    waitForSelector:
-      params.waitForSelector === undefined
-        ? undefined
-        : waitForSelectorInput(name, params.waitForSelector),
+    browserRendering: waitForSelector === undefined ? params.browserRendering : true,
+    timeout: integerInput(
+      `${name} timeout`,
+      params.timeout ?? DEFAULT_PAGE_TIMEOUT_SECONDS,
+      1,
+      MAX_PAGE_TIMEOUT_SECONDS,
+    ),
+    warmStart: params.warmStart ?? false,
+    blockResources: params.blockResources ?? false,
+    waitForSelector,
     geoCode:
       params.geoCode === undefined ? undefined : countryCodeInput(`${name} geoCode`, params.geoCode),
+    tokenCap:
+      params.tokenCap === undefined ? undefined : integerInput(`${name} tokenCap`, params.tokenCap, 0),
     maxAge: integerInput(`${name} maxAge`, params.maxAge ?? 0, 0, MAX_AGE_MS),
     maxRetries:
       params.maxRetries === undefined
         ? undefined
         : integerInput(`${name} maxRetries`, params.maxRetries, 0),
+    cookies: params.cookies === undefined ? undefined : cookiesInput(name, params.cookies),
   };
 }
 
@@ -476,9 +499,9 @@ function scraperApiUrl(query: Query, base = SCRAPER_API_ENDPOINT): string {
   return url.toString();
 }
 
-// The HTTP deadline of a page request: its timeout (the API's 300 seconds when unset) plus 30.
-function pageDeadlineSeconds(timeout?: number): number {
-  return (timeout ?? DEFAULT_PAGE_TIMEOUT_SECONDS) + PAGE_DEADLINE_MARGIN_SECONDS;
+// The HTTP deadline of a page request: its timeout plus 30 seconds.
+function pageDeadlineSeconds(timeout: number): number {
+  return timeout + PAGE_DEADLINE_MARGIN_SECONDS;
 }
 
 async function callScraperApi(params: {
@@ -534,7 +557,7 @@ function screenshotImage(value: unknown): MrScraperScreenshot | undefined {
     : undefined;
 }
 
-/** Retrieve the raw HTML of a page. Browser rendering and a screenshot are optional. */
+/** Retrieve the raw HTML of a page. Browser rendering is optional. */
 export async function runMrScraperFetchHtml(
   params: MrScraperFetchHtmlParams,
 ): Promise<Record<string, unknown> & { screenshot?: MrScraperScreenshot }> {
@@ -545,23 +568,25 @@ export async function runMrScraperFetchHtml(
     geoCode: resolveMrScraperGeoCode(params.cfg, params.geoCode),
     blockResources: resolveMrScraperBlockResources(params.cfg, params.blockResources),
   });
-  const screenshot =
-    params.screenshot === undefined ? undefined : screenshotInput("fetch", params.screenshot);
+  const screenshot = params.screenshot ?? false;
   const url = scraperApiUrl(
     {
       url: page.url,
-      browserRendering: page.browserRendering,
+      html: true,
+      markdown: false,
+      // A screenshot needs a rendered page.
+      browserRendering: screenshot ? true : page.browserRendering,
       timeout: page.timeout,
       warmStart: page.warmStart,
       blockResources: page.blockResources,
       waitForSelector: page.waitForSelector,
       geoCode: page.geoCode,
+      saveResult: true,
+      tokenCap: page.tokenCap,
       maxAge: page.maxAge,
       maxRetries: page.maxRetries,
       screenshot,
-      html: true,
-      markdown: false,
-      saveResult: true,
+      cookies: page.cookies,
     },
     resolveEndpoint({
       baseUrl: resolveMrScraperFetchBaseUrl(params.cfg),
@@ -578,11 +603,13 @@ export async function runMrScraperFetchHtml(
     label: "MrScraper fetch",
     url,
     timeoutSeconds: pageDeadlineSeconds(page.timeout),
-    maxBytes: screenshot === undefined ? MAX_PAGE_RESPONSE_BYTES : MAX_SCREENSHOT_RESPONSE_BYTES,
+    maxBytes: screenshot ? MAX_SCREENSHOT_RESPONSE_BYTES : MAX_PAGE_RESPONSE_BYTES,
     signal: params.signal,
   });
-  // With a screenshot, the API answers JSON holding the html and the base64 image.
-  const record = response.json ? parseJsonObject(response.body, "MrScraper fetch") : undefined;
+  // With a screenshot, the API answers JSON holding the html and the base64 image. Without one it
+  // passes the page through, and a JSON page keeps its application/json content type.
+  const record =
+    screenshot && response.json ? parseJsonObject(response.body, "MrScraper fetch") : undefined;
   const html = record ? (typeof record.html === "string" ? record.html : "") : response.body;
   const image = screenshotImage(record?.screenshot);
 
@@ -615,25 +642,27 @@ export async function runMrScraperFetchHtml(
   };
 }
 
-/** Retrieve a page as Markdown. Browser rendering is optional. */
+/** Retrieve a page as clean Markdown. Browser rendering is optional. */
 export async function runMrScraperScrapeMarkdown(
   params: MrScraperScrapeMarkdownParams,
 ): Promise<Record<string, unknown>> {
   const page = pageInputs("Scrape Markdown", params);
   const url = scraperApiUrl({
     url: page.url,
-    browserRendering: page.browserRendering,
-    timeout: page.timeout,
-    geoCode: page.geoCode,
-    warmStart: page.warmStart,
-    blockResources: page.blockResources,
-    waitForSelector: page.waitForSelector,
-    maxAge: page.maxAge,
-    maxRetries: page.maxRetries,
     markdown: true,
     html: false,
     screenshot: false,
+    browserRendering: page.browserRendering,
+    timeout: page.timeout,
+    warmStart: page.warmStart,
+    blockResources: page.blockResources,
+    waitForSelector: page.waitForSelector,
+    geoCode: page.geoCode,
     saveResult: true,
+    tokenCap: page.tokenCap,
+    maxAge: page.maxAge,
+    maxRetries: page.maxRetries,
+    cookies: page.cookies,
   });
 
   const start = Date.now();
@@ -665,7 +694,7 @@ export async function runMrScraperScrapeMarkdown(
 }
 
 /**
- * Capture a base64 PNG screenshot of the full page, the top viewport, or a custom viewport size.
+ * Capture a base64 PNG screenshot of the full page, the first viewport, or a custom viewport.
  * Browser rendering is always enabled.
  */
 export async function runMrScraperGetScreenshot(
@@ -675,15 +704,17 @@ export async function runMrScraperGetScreenshot(
   const url = scraperApiUrl({
     url: page.url,
     screenshot: screenshotInput("Get Screenshot", params.screenshot ?? "full"),
-    timeout: page.timeout,
-    geoCode: page.geoCode,
-    waitForSelector: page.waitForSelector,
-    maxAge: page.maxAge,
-    maxRetries: page.maxRetries,
-    browserRendering: true,
     html: false,
     markdown: false,
+    browserRendering: true,
+    timeout: page.timeout,
+    waitForSelector: page.waitForSelector,
+    geoCode: page.geoCode,
     saveResult: true,
+    tokenCap: page.tokenCap,
+    maxAge: page.maxAge,
+    maxRetries: page.maxRetries,
+    cookies: page.cookies,
   });
 
   const start = Date.now();
@@ -743,38 +774,32 @@ export async function runMrScraperScrapeBrand(
   };
 }
 
-/**
- * Extract structured JSON from a page using a natural-language prompt. Append Json Schema: and a
- * JSON schema to shape the output.
- */
+/** Extract structured JSON from a page using a natural-language prompt. */
 export async function runMrScraperScrapeJson(
   params: MrScraperScrapeJsonParams,
 ): Promise<Record<string, unknown> & { screenshot?: MrScraperScreenshot }> {
   const page = pageInputs("Scrape JSON", params);
-  if (params.prompt !== undefined && !params.prompt.trim()) {
+  const prompt = params.prompt ?? DEFAULT_SCRAPE_JSON_PROMPT;
+  if (!prompt.trim()) {
     throw new Error("MrScraper Scrape JSON prompt must not be empty.");
   }
   const screenshot = params.screenshot ?? false;
   // Sent as query parameters by GET and by POST alike.
   const settings: Query = {
     html: params.html ?? true,
-    screenshot,
     browserRendering: page.browserRendering,
-    waitForSelector: page.waitForSelector,
+    timeout: page.timeout,
     warmStart: page.warmStart,
     blockResources: page.blockResources,
-    timeout: page.timeout,
+    waitForSelector: page.waitForSelector,
     geoCode: page.geoCode,
+    saveResult: true,
+    tokenCap: page.tokenCap,
     maxAge: page.maxAge,
     maxRetries: page.maxRetries,
+    screenshot,
   };
-  const getUrl = scraperApiUrl({
-    url: page.url,
-    prompt: params.prompt,
-    ...settings,
-    agent: "general",
-    saveResult: true,
-  });
+  const getUrl = scraperApiUrl({ url: page.url, prompt, agent: "general", ...settings });
   // A request URL over 8,000 characters goes by POST: url, prompt, and agent in the JSON body,
   // the other settings in the query.
   const post = getUrl.length > MAX_GET_URL_CHARS;
@@ -784,8 +809,8 @@ export async function runMrScraperScrapeJson(
     cfg: params.cfg,
     consumer: "mrscraper_scrape_json",
     label: "MrScraper Scrape JSON",
-    url: post ? scraperApiUrl({ ...settings, saveResult: true }) : getUrl,
-    body: post ? { url: page.url, prompt: params.prompt, agent: "general" } : undefined,
+    url: post ? scraperApiUrl(settings) : getUrl,
+    body: post ? { url: page.url, prompt, agent: "general" } : undefined,
     timeoutSeconds: pageDeadlineSeconds(page.timeout),
     maxBytes: screenshot ? MAX_SCREENSHOT_RESPONSE_BYTES : MAX_PAGE_RESPONSE_BYTES,
     signal: params.signal,
@@ -841,23 +866,20 @@ export async function runMrScraperWebSearch(
     throw new Error(`MrScraper web search query must be 1 to ${MAX_SEARCH_QUERY_CHARS} characters.`);
   }
   const country = resolveMrScraperSearchCountry(params.cfg, params.country);
-  // country and numResults are sent only when set; the API then searches from the United States
-  // and returns up to 10 results.
+  // country is sent only when set; numResults is 10 unless set.
   const url = new URL(SCRAPER_API_ENDPOINT);
   url.searchParams.set("action", "websearch");
   url.searchParams.set("query", query);
   if (country !== undefined) {
     url.searchParams.set("country", countryCodeInput("web search country", country));
   }
-  if (params.numResults !== undefined) {
-    const numResults = integerInput(
-      "web search numResults",
-      params.numResults,
-      MIN_SEARCH_RESULTS,
-      MAX_SEARCH_RESULTS,
-    );
-    url.searchParams.set("numResults", String(numResults));
-  }
+  const numResults = integerInput(
+    "web search numResults",
+    params.numResults ?? DEFAULT_SEARCH_RESULTS,
+    MIN_SEARCH_RESULTS,
+    MAX_SEARCH_RESULTS,
+  );
+  url.searchParams.set("numResults", String(numResults));
   const apiToken = requireMrScraperApiToken(params.cfg, "web_search (mrscraper)");
   const timeoutSeconds = resolveMrScraperSearchTimeoutSeconds(params.cfg);
 

@@ -18,7 +18,7 @@ metadata:
 | Page as Markdown                  | `mrscraper_scrape_markdown`           | Need readable page content with page options                        |
 | Page screenshot                   | `mrscraper_get_screenshot`            | Need to see the full page, the first viewport, or a set viewport    |
 | Brand colors, fonts, and logos    | `mrscraper_scrape_brand`              | Need a website's brand assets and social links                      |
-| Structured JSON from one page     | `mrscraper_scrape_json`               | Need fields from one page, optionally shaped by a JSON schema       |
+| Structured JSON from one page     | `mrscraper_scrape_json`               | Need fields from one page, described in a prompt                    |
 | AI-powered structured extraction  | `mrscraper_scrape`                    | Need a reusable AI scraper from plain-language instructions         |
 | Reuse an AI scraper               | `mrscraper_rerun_ai_scraper`          | Apply an existing AI scraper to a new page or crawl target          |
 | Batch AI reruns                   | `mrscraper_bulk_rerun_ai_scraper`     | Reuse one AI scraper across many URLs                               |
@@ -34,20 +34,20 @@ titles, URLs, and snippets from MrScraper.
 
 | Parameter | Description |
 | --- | --- |
-| `query` | The search query, from 1 to 1000 characters. |
+| `query` | Search query text, trimmed before sending, containing 1 to 1000 characters. |
 | `count` | Results to return, 1 to 10. |
-| `country` | Two-letter country code to run the search from. Defaults to the United States. |
+| `country` | Two-letter country code to search from, sent in lowercase. |
 
 ## mrscraper_web_search
 
 Search the web and return ranked results with titles, URLs, descriptions, and
 sources. Use this when you need more than 10 results.
 
-| Parameter | Description |
-| --- | --- |
-| `query` | The search query, from 1 to 1000 characters. Required. |
-| `country` | Two-letter country code to run the search from. Defaults to the United States. |
-| `numResults` | How many results to return, from 10 to 100. The search may return fewer. Defaults to 10. |
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `query` | required | Search query text, trimmed before sending, containing 1 to 1000 characters. |
+| `country` | — | Two-letter country code to search from, sent in lowercase. |
+| `numResults` | `10` | Number of search results to request, as an integer from 10 to 100. Fewer results may be returned. |
 
 ## web_fetch
 
@@ -58,72 +58,86 @@ providers. Use `mrscraper_fetch_html` when the agent's tool policy allows it.
 
 | Parameter | Description |
 | --- | --- |
-| `url` | URL of the page to scrape. Must include the protocol (https://). |
+| `url` | Absolute HTTP or HTTPS URL of the page to process. |
 | `maxChars` | Maximum characters to return. |
 
 The page settings in `plugins.entries.mrscraper.config.webFetch` (`timeoutSeconds`,
-`geoCode`, `blockResources`) apply when they are set.
+`geoCode`, `blockResources`) apply when they are set; the request defaults of
+`mrscraper_fetch_html` apply otherwise.
 
 ## mrscraper_fetch_html
 
-Retrieve the raw HTML of a page. Browser rendering and a screenshot are optional.
-The result holds the HTML, the page title, and the extracted text; a screenshot
-comes back as an image.
+Retrieve the raw HTML of a page. Browser rendering is optional. The result holds
+the HTML, the page title, and the extracted text; a screenshot comes back as an
+image.
 
-| Parameter | Description |
-| --- | --- |
-| `url` | URL of the page to scrape. Must include the protocol (https://). Required. |
-| `browserRendering` | Controls whether the page is loaded in a browser. Leave it out to load the page without a browser first and switch to a browser automatically if the request is blocked. Set true to always load the page in a browser, which JavaScript-heavy sites, SPAs, and pages that load content dynamically need. Set false to never use a browser. |
-| `timeout` | Maximum seconds to wait for the scrape before the request times out, from 1 to 330. Increase for slow or complex pages. Defaults to 300. |
-| `warmStart` | Opens the site's home page first to warm the session before loading the target URL. Useful for sites that expect a normal browsing session before deeper pages. |
-| `blockResources` | Blocks images, fonts, and stylesheets from loading. Speeds up scraping and reduces bandwidth usage. |
-| `waitForSelector` | Waits until a specific CSS selector or text appears on the page before returning it, such as #results. Up to 500 characters. Useful for content that loads asynchronously after the initial page load. |
-| `geoCode` | Two-letter country code to load the page from, such as us or gb. Defaults to the United States. |
-| `maxAge` | Serves a cached result of the same request when it is newer than this age, in milliseconds, such as 86400000 for 1 day. Up to 604800000 (7 days). 0, the default, always scrapes fresh. A cached result costs the same tokens as the original scrape. |
-| `maxRetries` | Maximum number of retries for the request. Omit for no limit. |
-| `screenshot` | Also captures a screenshot of the rendered page as a base64-encoded PNG: `full` captures the entire scroll height, `top` captures the first viewport, and `<width>x<height>` sets the viewport size in pixels with an optional `-<zoom>` percent, such as `1280x800` or `1920x1080-75`. Width and height range from 100 to 3840, zoom from 25 to 300. Setting it forces browser rendering. Leave it out for no screenshot. |
-| `maxChars` | Maximum characters to return. |
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `url` | required | Absolute HTTP or HTTPS URL of the page to process. |
+| `browserRendering` | — | Whether to load the page in a browser: true enables it, false disables it unless required. Omit to try without a browser first and switch automatically if blocked. waitForSelector forces true. |
+| `timeout` | `300` | Maximum seconds to wait for the page to fully load before the request times out. Increase for slow or complex pages. |
+| `warmStart` | `false` | Warm up session before going directly to the target URL. |
+| `blockResources` | `false` | Block images, fonts, and stylesheets from loading. Speeds up scraping and reduces bandwidth usage. |
+| `waitForSelector` | — | Pause until a specific CSS selector or text appears on the page. Useful for content that loads asynchronously after the initial page load. Requires a rendered page. Setting this parameter automatically forces browserRendering to true. |
+| `geoCode` | — | Two-letter country code to load the page from, sent in lowercase. |
+| `maxAge` | `0` | Return a cached result of the same request when it is newer than the selected age. Set to 0 to always fetch fresh results. A cached result costs the same tokens as the original scrape. |
+| `maxRetries` | — | Maximum number of retries, as a nonnegative integer. Omit this parameter for no limit. |
+| `screenshot` | `false` | Capture a screenshot too (forces browser rendering). Set to true to include a screenshot, or false (default) for none. |
+| `tokenCap` | — | Maximum total tokens the scrape and its retries can use. Automatic retries are bounded by this cap, so the total tokens for a single run stay at or below the value you set. Omit for no limit. |
+| `cookies` | — | Cookies to send to the target site, as name=value pairs separated by semicolons (URL-encoded), for pages behind a login session. The gateway sends them as the Cookie header and never forwards the parameter itself. A standard Cookie request header works too; this parameter wins when both are sent. Requests with cookies skip the result cache. |
+| `maxChars` | — | Maximum characters to return. |
 
-Leave out the inputs you do not need: they are not sent, and MrScraper's defaults
-apply. Every page request (`web_fetch`, `mrscraper_fetch_html`,
+An input with a default sends it when you leave the input out; the others are
+sent only when set. Limits: `timeout` 1 to 330 seconds, `maxAge` 0 to 604800000
+milliseconds (7 days), `waitForSelector` up to 500 characters, `maxRetries` and
+`tokenCap` 0 or more. Every page request (`web_fetch`, `mrscraper_fetch_html`,
 `mrscraper_scrape_markdown`, `mrscraper_get_screenshot`, and
-`mrscraper_scrape_json`) sends `maxAge` (0 unless set) and `saveResult=true`, so
-each page is saved to the MrScraper account's results. This tool also sends
-`html=true` and `markdown=false`.
+`mrscraper_scrape_json`) sends `saveResult=true`, so each page is saved to the
+MrScraper account's results. This tool also sends `html=true` and
+`markdown=false`.
+
+`cookies` (on this tool, `mrscraper_scrape_markdown`, and
+`mrscraper_get_screenshot`) is only for the user's own session cookies, which
+they give you, for sites they are allowed to access. Never sign in to a site or
+ask the user for a password.
 
 ## mrscraper_scrape_markdown
 
-Retrieve a page as Markdown. Browser rendering is optional. Requests also send
-`markdown=true`, `html=false`, and `screenshot=false`.
+Retrieve a page as clean Markdown. Browser rendering is optional. Requests also
+send `markdown=true`, `html=false`, and `screenshot=false`.
 
-| Parameter | Description |
-| --- | --- |
-| `url` | URL of the page to scrape. Must include the protocol (https://). Required. |
-| `browserRendering` | Controls whether the page is loaded in a browser. Leave it out to load the page without a browser first and switch to a browser automatically if the request is blocked. Set true to always load the page in a browser, which JavaScript-heavy sites, SPAs, and pages that load content dynamically need. Set false to never use a browser. |
-| `timeout` | Maximum seconds to wait for the scrape before the request times out, from 1 to 330. Increase for slow or complex pages. Defaults to 300. |
-| `geoCode` | Two-letter country code to load the page from, such as us or gb. Defaults to the United States. |
-| `warmStart` | Opens the site's home page first to warm the session before loading the target URL. Useful for sites that expect a normal browsing session before deeper pages. |
-| `blockResources` | Blocks images, fonts, and stylesheets from loading. Speeds up scraping and reduces bandwidth usage. |
-| `waitForSelector` | Waits until a specific CSS selector or text appears on the page before returning it, such as #results. Up to 500 characters. Useful for content that loads asynchronously after the initial page load. |
-| `maxAge` | Serves a cached result of the same request when it is newer than this age, in milliseconds, such as 86400000 for 1 day. Up to 604800000 (7 days). 0, the default, always scrapes fresh. A cached result costs the same tokens as the original scrape. |
-| `maxRetries` | Maximum number of retries for the request. Omit for no limit. |
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `url` | required | Absolute HTTP or HTTPS URL of the page to process. |
+| `browserRendering` | — | Whether to load the page in a browser: true enables it, false disables it unless required. Omit to try without a browser first and switch automatically if blocked. waitForSelector forces true. |
+| `timeout` | `300` | Maximum seconds to wait for the page to fully load before the request times out. Increase for slow or complex pages. |
+| `warmStart` | `false` | Warm up session before going directly to the target URL. |
+| `blockResources` | `false` | Block images, fonts, and stylesheets from loading. Speeds up scraping and reduces bandwidth usage. |
+| `waitForSelector` | — | Pause until a specific CSS selector or text appears on the page. Useful for content that loads asynchronously after the initial page load. Requires a rendered page. Setting this parameter automatically forces browserRendering to true. |
+| `geoCode` | — | Two-letter country code to load the page from, sent in lowercase. |
+| `maxAge` | `0` | Return a cached result of the same request when it is newer than the selected age. Set to 0 to always fetch fresh results. A cached result costs the same tokens as the original scrape. |
+| `maxRetries` | — | Maximum number of retries, as a nonnegative integer. Omit this parameter for no limit. |
+| `tokenCap` | — | Maximum total tokens the scrape and its retries can use. Automatic retries are bounded by this cap, so the total tokens for a single run stay at or below the value you set. Omit for no limit. |
+| `cookies` | — | Cookies to send to the target site, as name=value pairs separated by semicolons (URL-encoded), for pages behind a login session. The gateway sends them as the Cookie header and never forwards the parameter itself. A standard Cookie request header works too; this parameter wins when both are sent. Requests with cookies skip the result cache. |
 
 ## mrscraper_get_screenshot
 
-Capture a base64 PNG screenshot of the full page, the top viewport, or a custom
-viewport size. Browser rendering is always enabled. The screenshot comes back as
-an image. Requests also send `browserRendering=true`, `html=false`, and
-`markdown=false`.
+Capture a base64 PNG screenshot of the full page, the first viewport, or a
+custom viewport. Browser rendering is always enabled. The screenshot comes back
+as an image. Requests also send `html=false`, `markdown=false`, and
+`browserRendering=true`.
 
-| Parameter | Description |
-| --- | --- |
-| `url` | URL of the page to scrape. Must include the protocol (https://). Required. |
-| `screenshot` | Screenshot area: `full` captures the entire scroll height (the default), `top` captures the first viewport, and `<width>x<height>` sets the viewport size in pixels with an optional `-<zoom>` percent, such as `1280x800` or `1920x1080-75`. Width and height range from 100 to 3840, zoom from 25 to 300. The image is a base64-encoded PNG. |
-| `timeout` | Maximum seconds to wait for the scrape before the request times out, from 1 to 330. Increase for slow or complex pages. Defaults to 300. |
-| `geoCode` | Two-letter country code to load the page from, such as us or gb. Defaults to the United States. |
-| `waitForSelector` | Waits until a specific CSS selector or text appears on the page before returning it, such as #results. Up to 500 characters. Useful for content that loads asynchronously after the initial page load. |
-| `maxAge` | Serves a cached result of the same request when it is newer than this age, in milliseconds, such as 86400000 for 1 day. Up to 604800000 (7 days). 0, the default, always scrapes fresh. A cached result costs the same tokens as the original scrape. |
-| `maxRetries` | Maximum number of retries for the request. Omit for no limit. |
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `url` | required | Absolute HTTP or HTTPS URL of the page to process. |
+| `screenshot` | `full` | full (default) captures the entire scroll height, top captures the first viewport, or a custom size WIDTHxHEIGHT with optional -ZOOM, e.g. 1280x800 or 1920x1080-75. Width/height 100 to 3840, zoom 25 to 300. |
+| `timeout` | `300` | Maximum seconds to wait for the page to fully load before the request times out. Increase for slow or complex pages. |
+| `waitForSelector` | — | Pause until a specific CSS selector or text appears on the page. Useful for content that loads asynchronously after the initial page load. Requires a rendered page. Setting this parameter automatically forces browserRendering to true. |
+| `geoCode` | — | Two-letter country code to load the page from, sent in lowercase. |
+| `maxAge` | `0` | Return a cached result of the same request when it is newer than the selected age. Set to 0 to always fetch fresh results. A cached result costs the same tokens as the original scrape. |
+| `maxRetries` | — | Maximum number of retries, as a nonnegative integer. Omit this parameter for no limit. |
+| `tokenCap` | — | Maximum total tokens the scrape and its retries can use. Automatic retries are bounded by this cap, so the total tokens for a single run stay at or below the value you set. Omit for no limit. |
+| `cookies` | — | Cookies to send to the target site, as name=value pairs separated by semicolons (URL-encoded), for pages behind a login session. The gateway sends them as the Cookie header and never forwards the parameter itself. A standard Cookie request header works too; this parameter wins when both are sent. Requests with cookies skip the result cache. |
 
 ## mrscraper_scrape_brand
 
@@ -131,30 +145,31 @@ Extract a website's colors, typography, logos, and social links as JSON. The
 brand is in `data.brand`. Requests send `action=brand-scraping` and
 `bundle=none` with the URL.
 
-| Parameter | Description |
-| --- | --- |
-| `url` | URL of the page to scrape. Must include the protocol (https://). Required. |
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `url` | required | Absolute HTTP or HTTPS URL of the page to process. |
 
 ## mrscraper_scrape_json
 
-Extract structured JSON from a page using a natural-language prompt. Append Json
-Schema: and a JSON schema to shape the output. The extracted data is in `data`,
-and a screenshot comes back as an image. Requests also send `agent=general`.
+Extract structured JSON from a page using a natural-language prompt. The
+extracted data is in `data`, and a screenshot comes back as an image. Requests
+also send `agent=general`.
 
-| Parameter | Description |
-| --- | --- |
-| `url` | URL of the page to scrape. Must include the protocol (https://). Required. |
-| `prompt` | Description of the data shape you want back, for example fields like title, price, and rating. The prompt only parses the scraped content; it cannot instruct the scraper itself. To shape the output with a JSON schema, append it to the prompt as a Json Schema: section. Defaults to "Extract all data as complete as possible." |
-| `html` | Returns the raw HTML of the scraped page in the response. On by default; set false to leave it out. |
-| `screenshot` | Captures a screenshot of the rendered page as a base64-encoded image. Useful for verifying what the scraper actually saw. Off by default. |
-| `browserRendering` | Controls whether the page is loaded in a browser. Leave it out to load the page without a browser first and switch to a browser automatically if the request is blocked. Set true to always load the page in a browser, which JavaScript-heavy sites, SPAs, and pages that load content dynamically need. Set false to never use a browser. |
-| `waitForSelector` | Waits until a specific CSS selector or text appears on the page before returning it, such as #results. Up to 500 characters. Useful for content that loads asynchronously after the initial page load. |
-| `warmStart` | Opens the site's home page first to warm the session before loading the target URL. Useful for sites that expect a normal browsing session before deeper pages. |
-| `blockResources` | Blocks images, fonts, and stylesheets from loading. Speeds up scraping and reduces bandwidth usage. |
-| `timeout` | Maximum seconds to wait for the scrape before the request times out, from 1 to 330. Increase for slow or complex pages. Defaults to 300. |
-| `geoCode` | Two-letter country code to load the page from, such as us or gb. Defaults to the United States. |
-| `maxAge` | Serves a cached result of the same request when it is newer than this age, in milliseconds, such as 86400000 for 1 day. Up to 604800000 (7 days). 0, the default, always scrapes fresh. A cached result costs the same tokens as the original scrape. |
-| `maxRetries` | Maximum number of retries for the request. Omit for no limit. |
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `url` | required | Absolute HTTP or HTTPS URL of the page to process. |
+| `prompt` | `Extract all data as complete as possible.` | Describe the data shape you want back (e.g. fields like title, price, rating). This prompt only parses the scraped content. It cannot instruct the scraper flow itself. |
+| `html` | `true` | Whether to include the page HTML in the response. |
+| `browserRendering` | — | Whether to load the page in a browser: true enables it, false disables it unless required. Omit to try without a browser first and switch automatically if blocked. waitForSelector forces true. |
+| `timeout` | `300` | Maximum seconds to wait for the page to fully load before the request times out. Increase for slow or complex pages. |
+| `warmStart` | `false` | Warm up session before going directly to the target URL. |
+| `blockResources` | `false` | Block images, fonts, and stylesheets from loading. Speeds up scraping and reduces bandwidth usage. |
+| `waitForSelector` | — | Pause until a specific CSS selector or text appears on the page. Useful for content that loads asynchronously after the initial page load. Requires a rendered page. Setting this parameter automatically forces browserRendering to true. |
+| `geoCode` | — | Two-letter country code to load the page from, sent in lowercase. |
+| `maxAge` | `0` | Return a cached result of the same request when it is newer than the selected age. Set to 0 to always fetch fresh results. A cached result costs the same tokens as the original scrape. |
+| `maxRetries` | — | Maximum number of retries, as a nonnegative integer. Omit this parameter for no limit. |
+| `screenshot` | `false` | Whether to include a base64 screenshot in the response. |
+| `tokenCap` | — | Maximum total tokens the scrape and its retries can use. Automatic retries are bounded by this cap, so the total tokens for a single run stay at or below the value you set. Omit for no limit. |
 
 ## mrscraper_scrape
 

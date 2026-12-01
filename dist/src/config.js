@@ -2,7 +2,7 @@ import { normalizeResolvedSecretInputString, normalizeSecretInput, } from "openc
 export const DEFAULT_MRSCRAPER_SCRAPER_API_BASE_URL = "https://api.mrscraper.com";
 export const DEFAULT_MRSCRAPER_PLATFORM_BASE_URL = "https://api.app.mrscraper.com";
 export const DEFAULT_MRSCRAPER_SCRAPE_TIMEOUT_SECONDS = 120;
-export const DEFAULT_MRSCRAPER_SEARCH_TIMEOUT_SECONDS = 60;
+export const DEFAULT_MRSCRAPER_SEARCH_TIMEOUT_SECONDS = 120;
 function resolvePluginConfig(cfg) {
     const pluginConfig = cfg?.plugins?.entries?.mrscraper?.config;
     if (pluginConfig && typeof pluginConfig === "object" && !Array.isArray(pluginConfig)) {
@@ -65,7 +65,7 @@ export function resolveMrScraperPlatformBaseUrl(cfg) {
         : "") || "";
     return configured || DEFAULT_MRSCRAPER_PLATFORM_BASE_URL;
 }
-/** Page timeout in seconds: the call's value, else webFetch.timeoutSeconds. Unset leaves the API default. */
+/** Page timeout in seconds: the call's value, else webFetch.timeoutSeconds. Unset sends 300. */
 export function resolveMrScraperFetchTimeout(cfg, override) {
     if (typeof override === "number") {
         return override;
@@ -95,7 +95,7 @@ export function resolveMrScraperGeoCode(cfg, override) {
         "";
     return candidate || undefined;
 }
-/** blockResources: the call's value, else webFetch.blockResources. Unset leaves the API default. */
+/** blockResources: the call's value, else webFetch.blockResources. Unset sends false. */
 export function resolveMrScraperBlockResources(cfg, override) {
     if (typeof override === "boolean") {
         return override;

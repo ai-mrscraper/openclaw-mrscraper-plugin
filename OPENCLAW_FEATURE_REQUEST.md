@@ -36,4 +36,4 @@ Affected users are those who fetch pages that need rendering and want to extract
 
 ## Additional information
 
-The provider sends target URLs and extraction instructions to MrScraper's hosted API and consumes account quota. The code and package are maintained by `@ai-mrscraper`, not OpenClaw. We can open a focused PR for the integration or documentation that maintainers agree to accept. We will not reopen the bundled-plugin PR or submit a docs-only promotional PR.
+The plugin sends target URLs, extraction instructions, and, only when a tool call sets them, the user's own session cookies for the target site to MrScraper's hosted API, and consumes account quota. The `web_fetch` provider sends no cookies. The code and package are maintained by `@ai-mrscraper`, not OpenClaw. We can open a focused PR for the integration or documentation that maintainers agree to accept. We will not reopen the bundled-plugin PR or submit a docs-only promotional PR.

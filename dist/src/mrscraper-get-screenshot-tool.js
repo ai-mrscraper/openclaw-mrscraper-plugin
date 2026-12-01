@@ -1,35 +1,39 @@
 import { Type } from "@sinclair/typebox";
 import { readNumberParam, readStringParam } from "openclaw/plugin-sdk/provider-web-fetch";
 import { runMrScraperGetScreenshot } from "./mrscraper-client.js";
-import { geoCodeParam, jsonResultWithScreenshot, maxAgeParam, maxRetriesParam, pageUrlParam, SCREENSHOT_AREA_PATTERN, timeoutParam, waitForSelectorParam, } from "./mrscraper-page-params.js";
+import { cookiesParam, geoCodeParam, jsonResultWithScreenshot, maxAgeParam, maxRetriesParam, pageUrlParam, SCREENSHOT_AREA_PATTERN, timeoutParam, tokenCapParam, waitForSelectorParam, } from "./mrscraper-page-params.js";
 const MrScraperGetScreenshotSchema = Type.Object({
     url: pageUrlParam,
     screenshot: Type.Optional(Type.String({
-        description: "Screenshot area: full captures the entire scroll height (the default), top captures the first viewport, and <width>x<height> sets the viewport size in pixels with an optional -<zoom> percent, such as 1280x800 or 1920x1080-75. Width and height range from 100 to 3840, zoom from 25 to 300. The image is a base64-encoded PNG.",
+        description: "full (default) captures the entire scroll height, top captures the first viewport, or a custom size WIDTHxHEIGHT with optional -ZOOM, e.g. 1280x800 or 1920x1080-75. Width/height 100 to 3840, zoom 25 to 300.",
         pattern: SCREENSHOT_AREA_PATTERN,
         default: "full",
     })),
     timeout: timeoutParam,
-    geoCode: geoCodeParam,
     waitForSelector: waitForSelectorParam,
+    geoCode: geoCodeParam,
     maxAge: maxAgeParam,
     maxRetries: maxRetriesParam,
+    tokenCap: tokenCapParam,
+    cookies: cookiesParam,
 }, { additionalProperties: false });
 export function createMrScraperGetScreenshotTool(api) {
     return {
         name: "mrscraper_get_screenshot",
         label: "MrScraper Get Screenshot",
-        description: "Capture a base64 PNG screenshot of the full page, the top viewport, or a custom viewport size. Browser rendering is always enabled.",
+        description: "Capture a base64 PNG screenshot of the full page, the first viewport, or a custom viewport. Browser rendering is always enabled.",
         parameters: MrScraperGetScreenshotSchema,
         execute: async (_toolCallId, rawParams, signal) => jsonResultWithScreenshot(await runMrScraperGetScreenshot({
             cfg: api.config,
             url: readStringParam(rawParams, "url", { required: true }),
             screenshot: readStringParam(rawParams, "screenshot"),
             timeout: readNumberParam(rawParams, "timeout", { integer: true }),
-            geoCode: readStringParam(rawParams, "geoCode"),
             waitForSelector: readStringParam(rawParams, "waitForSelector"),
+            geoCode: readStringParam(rawParams, "geoCode"),
             maxAge: readNumberParam(rawParams, "maxAge", { integer: true }),
             maxRetries: readNumberParam(rawParams, "maxRetries", { integer: true }),
+            tokenCap: readNumberParam(rawParams, "tokenCap", { integer: true }),
+            cookies: readStringParam(rawParams, "cookies"),
             signal,
         })),
     };

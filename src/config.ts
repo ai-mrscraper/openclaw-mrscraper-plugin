@@ -7,7 +7,7 @@ import {
 export const DEFAULT_MRSCRAPER_SCRAPER_API_BASE_URL = "https://api.mrscraper.com";
 export const DEFAULT_MRSCRAPER_PLATFORM_BASE_URL = "https://api.app.mrscraper.com";
 export const DEFAULT_MRSCRAPER_SCRAPE_TIMEOUT_SECONDS = 120;
-export const DEFAULT_MRSCRAPER_SEARCH_TIMEOUT_SECONDS = 60;
+export const DEFAULT_MRSCRAPER_SEARCH_TIMEOUT_SECONDS = 120;
 
 type PluginEntryConfig =
   | {
@@ -124,7 +124,7 @@ export function resolveMrScraperPlatformBaseUrl(cfg?: OpenClawConfig): string {
   return configured || DEFAULT_MRSCRAPER_PLATFORM_BASE_URL;
 }
 
-/** Page timeout in seconds: the call's value, else webFetch.timeoutSeconds. Unset leaves the API default. */
+/** Page timeout in seconds: the call's value, else webFetch.timeoutSeconds. Unset sends 300. */
 export function resolveMrScraperFetchTimeout(
   cfg?: OpenClawConfig,
   override?: number,
@@ -165,7 +165,7 @@ export function resolveMrScraperGeoCode(
   return candidate || undefined;
 }
 
-/** blockResources: the call's value, else webFetch.blockResources. Unset leaves the API default. */
+/** blockResources: the call's value, else webFetch.blockResources. Unset sends false. */
 export function resolveMrScraperBlockResources(
   cfg?: OpenClawConfig,
   override?: boolean,

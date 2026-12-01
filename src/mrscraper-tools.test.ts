@@ -235,7 +235,9 @@ describe("mrscraper tools", () => {
       geoCode: "us",
       maxAge: 3_600_000,
       maxRetries: 1,
-      screenshot: "1280x800",
+      screenshot: true,
+      tokenCap: 200,
+      cookies: "session=abc123",
       maxChars: 1500,
     });
 
@@ -250,7 +252,9 @@ describe("mrscraper tools", () => {
       geoCode: "us",
       maxAge: 3_600_000,
       maxRetries: 1,
-      screenshot: "1280x800",
+      screenshot: true,
+      tokenCap: 200,
+      cookies: "session=abc123",
       maxChars: 1500,
     });
     expect(result.details).toEqual({ url: "https://example.com", text: "Hello" });
@@ -280,7 +284,7 @@ describe("mrscraper tools", () => {
       config: { env: "test" },
     } as never);
 
-    const result = await tool.execute("call-1c", { url: "https://example.com", screenshot: "full" });
+    const result = await tool.execute("call-1c", { url: "https://example.com", screenshot: true });
 
     expect(result.content).toEqual([
       { type: "text", text: JSON.stringify({ url: "https://example.com", text: "Hello" }, null, 2) },
@@ -325,8 +329,7 @@ describe("mrscraper tools", () => {
     ).toEqual([
       {
         name: "mrscraper_fetch_html",
-        description:
-          "Retrieve the raw HTML of a page. Browser rendering and a screenshot are optional.",
+        description: "Retrieve the raw HTML of a page. Browser rendering is optional.",
         inputs: [
           "url",
           "browserRendering",
@@ -338,31 +341,45 @@ describe("mrscraper tools", () => {
           "maxAge",
           "maxRetries",
           "screenshot",
+          "tokenCap",
+          "cookies",
           "maxChars",
         ],
         required: ["url"],
       },
       {
         name: "mrscraper_scrape_markdown",
-        description: "Retrieve a page as Markdown. Browser rendering is optional.",
+        description: "Retrieve a page as clean Markdown. Browser rendering is optional.",
         inputs: [
           "url",
           "browserRendering",
           "timeout",
-          "geoCode",
           "warmStart",
           "blockResources",
           "waitForSelector",
+          "geoCode",
           "maxAge",
           "maxRetries",
+          "tokenCap",
+          "cookies",
         ],
         required: ["url"],
       },
       {
         name: "mrscraper_get_screenshot",
         description:
-          "Capture a base64 PNG screenshot of the full page, the top viewport, or a custom viewport size. Browser rendering is always enabled.",
-        inputs: ["url", "screenshot", "timeout", "geoCode", "waitForSelector", "maxAge", "maxRetries"],
+          "Capture a base64 PNG screenshot of the full page, the first viewport, or a custom viewport. Browser rendering is always enabled.",
+        inputs: [
+          "url",
+          "screenshot",
+          "timeout",
+          "waitForSelector",
+          "geoCode",
+          "maxAge",
+          "maxRetries",
+          "tokenCap",
+          "cookies",
+        ],
         required: ["url"],
       },
       {
@@ -373,21 +390,21 @@ describe("mrscraper tools", () => {
       },
       {
         name: "mrscraper_scrape_json",
-        description:
-          "Extract structured JSON from a page using a natural-language prompt. Append Json Schema: and a JSON schema to shape the output.",
+        description: "Extract structured JSON from a page using a natural-language prompt.",
         inputs: [
           "url",
           "prompt",
           "html",
-          "screenshot",
           "browserRendering",
-          "waitForSelector",
+          "timeout",
           "warmStart",
           "blockResources",
-          "timeout",
+          "waitForSelector",
           "geoCode",
           "maxAge",
           "maxRetries",
+          "screenshot",
+          "tokenCap",
         ],
         required: ["url"],
       },
@@ -413,12 +430,14 @@ describe("mrscraper tools", () => {
         url: "https://example.com/docs",
         browserRendering: false,
         timeout: 90,
-        geoCode: "de",
         warmStart: true,
         blockResources: true,
         waitForSelector: "main",
+        geoCode: "de",
         maxAge: 0,
         maxRetries: 1,
+        tokenCap: 0,
+        cookies: "lang=en",
       },
       signal,
     );
@@ -428,12 +447,14 @@ describe("mrscraper tools", () => {
       url: "https://example.com/docs",
       browserRendering: false,
       timeout: 90,
-      geoCode: "de",
       warmStart: true,
       blockResources: true,
       waitForSelector: "main",
+      geoCode: "de",
       maxAge: 0,
       maxRetries: 1,
+      tokenCap: 0,
+      cookies: "lang=en",
       signal,
     });
   });
@@ -452,10 +473,12 @@ describe("mrscraper tools", () => {
       url: "https://example.com",
       screenshot: "top",
       timeout: 60,
-      geoCode: "gb",
       waitForSelector: "#hero",
+      geoCode: "gb",
       maxAge: 86_400_000,
       maxRetries: 2,
+      tokenCap: 1000,
+      cookies: "session=abc123",
     });
 
     expect(runMrScraperGetScreenshot).toHaveBeenCalledWith({
@@ -463,10 +486,12 @@ describe("mrscraper tools", () => {
       url: "https://example.com",
       screenshot: "top",
       timeout: 60,
-      geoCode: "gb",
       waitForSelector: "#hero",
+      geoCode: "gb",
       maxAge: 86_400_000,
       maxRetries: 2,
+      tokenCap: 1000,
+      cookies: "session=abc123",
     });
     expect(result.content).toEqual([
       {
@@ -505,15 +530,16 @@ describe("mrscraper tools", () => {
       url: "https://example.com/item",
       prompt: "title and price",
       html: false,
-      screenshot: true,
       browserRendering: true,
-      waitForSelector: ".price",
+      timeout: 200,
       warmStart: false,
       blockResources: true,
-      timeout: 200,
+      waitForSelector: ".price",
       geoCode: "sg",
       maxAge: 60_000,
       maxRetries: 0,
+      screenshot: true,
+      tokenCap: 300,
     });
 
     expect(runMrScraperScrapeJson).toHaveBeenCalledWith({
@@ -521,15 +547,16 @@ describe("mrscraper tools", () => {
       url: "https://example.com/item",
       prompt: "title and price",
       html: false,
-      screenshot: true,
       browserRendering: true,
-      waitForSelector: ".price",
+      timeout: 200,
       warmStart: false,
       blockResources: true,
-      timeout: 200,
+      waitForSelector: ".price",
       geoCode: "sg",
       maxAge: 60_000,
       maxRetries: 0,
+      screenshot: true,
+      tokenCap: 300,
     });
     expect(result.content.at(-1)).toEqual({ type: "image", data: "/9j/4AAQ", mimeType: "image/jpeg" });
     expect(result.details).toEqual({
