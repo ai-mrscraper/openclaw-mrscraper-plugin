@@ -1,50 +1,53 @@
 import { Type } from "@sinclair/typebox";
 import { readNumberParam, readStringParam } from "openclaw/plugin-sdk/provider-web-fetch";
 import { runMrScraperScrapeJson } from "./mrscraper-client.js";
-import { blockResourcesParam, browserRenderingParam, geoCodeParam, jsonResultWithScreenshot, maxAgeParam, maxRetriesParam, pageUrlParam, readBooleanParam, timeoutParam, waitForSelectorParam, warmStartParam, } from "./mrscraper-page-params.js";
+import { blockResourcesParam, browserRenderingParam, geoCodeParam, jsonResultWithScreenshot, maxAgeParam, maxRetriesParam, pageUrlParam, readBooleanParam, timeoutParam, tokenCapParam, waitForSelectorParam, warmStartParam, } from "./mrscraper-page-params.js";
 const MrScraperScrapeJsonSchema = Type.Object({
     url: pageUrlParam,
     prompt: Type.Optional(Type.String({
-        description: 'Description of the data shape you want back, for example fields like title, price, and rating. The prompt only parses the scraped content; it cannot instruct the scraper itself. To shape the output with a JSON schema, append it to the prompt as a Json Schema: section. Defaults to "Extract all data as complete as possible."',
+        description: "Describe the data shape you want back (e.g. fields like title, price, rating). This prompt only parses the scraped content. It cannot instruct the scraper flow itself.",
         minLength: 1,
+        default: "Extract all data as complete as possible.",
     })),
     html: Type.Optional(Type.Boolean({
-        description: "Returns the raw HTML of the scraped page in the response. On by default; set false to leave it out.",
+        description: "Whether to include the page HTML in the response.",
         default: true,
     })),
-    screenshot: Type.Optional(Type.Boolean({
-        description: "Captures a screenshot of the rendered page as a base64-encoded image. Useful for verifying what the scraper actually saw. Off by default.",
-        default: false,
-    })),
     browserRendering: browserRenderingParam,
-    waitForSelector: waitForSelectorParam,
+    timeout: timeoutParam,
     warmStart: warmStartParam,
     blockResources: blockResourcesParam,
-    timeout: timeoutParam,
+    waitForSelector: waitForSelectorParam,
     geoCode: geoCodeParam,
     maxAge: maxAgeParam,
     maxRetries: maxRetriesParam,
+    screenshot: Type.Optional(Type.Boolean({
+        description: "Whether to include a base64 screenshot in the response.",
+        default: false,
+    })),
+    tokenCap: tokenCapParam,
 }, { additionalProperties: false });
 export function createMrScraperScrapeJsonTool(api) {
     return {
         name: "mrscraper_scrape_json",
         label: "MrScraper Scrape JSON",
-        description: "Extract structured JSON from a page using a natural-language prompt. Append Json Schema: and a JSON schema to shape the output.",
+        description: "Extract structured JSON from a page using a natural-language prompt.",
         parameters: MrScraperScrapeJsonSchema,
         execute: async (_toolCallId, rawParams, signal) => jsonResultWithScreenshot(await runMrScraperScrapeJson({
             cfg: api.config,
             url: readStringParam(rawParams, "url", { required: true }),
             prompt: readStringParam(rawParams, "prompt"),
             html: readBooleanParam(rawParams, "html"),
-            screenshot: readBooleanParam(rawParams, "screenshot"),
             browserRendering: readBooleanParam(rawParams, "browserRendering"),
-            waitForSelector: readStringParam(rawParams, "waitForSelector"),
+            timeout: readNumberParam(rawParams, "timeout", { integer: true }),
             warmStart: readBooleanParam(rawParams, "warmStart"),
             blockResources: readBooleanParam(rawParams, "blockResources"),
-            timeout: readNumberParam(rawParams, "timeout", { integer: true }),
+            waitForSelector: readStringParam(rawParams, "waitForSelector"),
             geoCode: readStringParam(rawParams, "geoCode"),
             maxAge: readNumberParam(rawParams, "maxAge", { integer: true }),
             maxRetries: readNumberParam(rawParams, "maxRetries", { integer: true }),
+            screenshot: readBooleanParam(rawParams, "screenshot"),
+            tokenCap: readNumberParam(rawParams, "tokenCap", { integer: true }),
             signal,
         })),
     };

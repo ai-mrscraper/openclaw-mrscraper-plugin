@@ -3,14 +3,13 @@ import type { WebFetchProviderPlugin } from "openclaw/plugin-sdk/provider-web-fe
 import { enablePluginInConfig } from "openclaw/plugin-sdk/provider-web-fetch";
 import { readMrScraperConfiguredApiToken, writeMrScraperConfiguredApiToken } from "./config.js";
 import { runMrScraperFetchHtml } from "./mrscraper-client.js";
+import { pageUrlParam } from "./mrscraper-page-params.js";
 
 // OpenClaw's web_fetch hands its fallback provider url, extractMode, and maxChars. Page settings
 // come from plugins.entries.mrscraper.config.webFetch.
 const MrScraperWebFetchSchema = Type.Object(
   {
-    url: Type.String({
-      description: "URL of the page to scrape. Must include the protocol (https://).",
-    }),
+    url: pageUrlParam,
     maxChars: Type.Optional(
       Type.Number({
         description: "Maximum characters to return.",

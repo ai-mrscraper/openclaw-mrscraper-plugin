@@ -157,18 +157,18 @@ describe("MrScraper Scrape HTML requests", () => {
     request.mockImplementation(async (_options, handle) => handle({ response: page() }));
   });
 
-  it("sends the url, maxAge 0 and the fixed values when nothing else is set", async () => {
+  it("sends the url, the defaults and the fixed values, in order, when nothing else is set", async () => {
     await runMrScraperFetchHtml({ cfg: config, url: "https://example.com" });
 
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&maxAge=0&html=true&markdown=false&saveResult=true",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&html=true&markdown=false&timeout=300&warmStart=false&blockResources=false&saveResult=true&maxAge=0&screenshot=false",
     );
     expect(options.init).toEqual({ headers: { "x-api-token": "test-token" } });
     expect(options.timeoutSeconds).toBe(330);
   });
 
-  it("sends every input that is set, in the documented order, and waits timeout + 30 seconds", async () => {
+  it("sends every input that is set, in the spec order, and waits timeout + 30 seconds", async () => {
     await runMrScraperFetchHtml({
       cfg: config,
       url: "https://example.com/products",
@@ -180,14 +180,31 @@ describe("MrScraper Scrape HTML requests", () => {
       geoCode: "GB",
       maxAge: 86_400_000,
       maxRetries: 2,
-      screenshot: "1920x1080-75",
+      screenshot: true,
+      tokenCap: 500,
+      cookies: "session=abc123; theme=dark",
     });
 
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fproducts&browserRendering=false&timeout=120&warmStart=true&blockResources=false&waitForSelector=%23results&geoCode=gb&maxAge=86400000&maxRetries=2&screenshot=1920x1080-75&html=true&markdown=false&saveResult=true",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fproducts&html=true&markdown=false&browserRendering=true&timeout=120&warmStart=true&blockResources=false&waitForSelector=%23results&geoCode=gb&saveResult=true&tokenCap=500&maxAge=86400000&maxRetries=2&screenshot=true&cookies=session%3Dabc123%3B+theme%3Ddark",
     );
     expect(options.timeoutSeconds).toBe(150);
+  });
+
+  it.each([
+    [{}, null],
+    [{ browserRendering: false }, "false"],
+    [{ browserRendering: true }, "true"],
+    [{ screenshot: false }, null],
+    [{ browserRendering: false, waitForSelector: "#results" }, "true"],
+    [{ browserRendering: false, screenshot: true }, "true"],
+  ])("sends browserRendering for %j as %s", async (input, browserRendering) => {
+    await runMrScraperFetchHtml({ cfg: config, url: "https://example.com", ...input });
+
+    expect(new URL(request.mock.calls[0]?.[0].url).searchParams.get("browserRendering")).toBe(
+      browserRendering,
+    );
   });
 
   it("takes timeout, geoCode and blockResources from the webFetch config when the call leaves them out", async () => {
@@ -214,11 +231,11 @@ describe("MrScraper Scrape HTML requests", () => {
     });
 
     expect(query(0)).toBe(
-      "url=https%3A%2F%2Fexample.com&timeout=90&blockResources=true&geoCode=sg&maxAge=0&html=true&markdown=false&saveResult=true",
+      "url=https%3A%2F%2Fexample.com&html=true&markdown=false&timeout=90&warmStart=false&blockResources=true&geoCode=sg&saveResult=true&maxAge=0&screenshot=false",
     );
     expect(request.mock.calls[0]?.[0].timeoutSeconds).toBe(120);
     expect(query(1)).toBe(
-      "url=https%3A%2F%2Fexample.com&timeout=45&blockResources=false&geoCode=us&maxAge=0&html=true&markdown=false&saveResult=true",
+      "url=https%3A%2F%2Fexample.com&html=true&markdown=false&timeout=45&warmStart=false&blockResources=false&geoCode=us&saveResult=true&maxAge=0&screenshot=false",
     );
     expect(request.mock.calls[1]?.[0].timeoutSeconds).toBe(75);
   });
@@ -236,11 +253,11 @@ describe("MrScraper Scrape HTML requests", () => {
     const result = await runMrScraperFetchHtml({
       cfg: config,
       url: "https://example.com",
-      screenshot: "full",
+      screenshot: true,
     });
 
     expect(query(0)).toBe(
-      "url=https%3A%2F%2Fexample.com&maxAge=0&screenshot=full&html=true&markdown=false&saveResult=true",
+      "url=https%3A%2F%2Fexample.com&html=true&markdown=false&browserRendering=true&timeout=300&warmStart=false&blockResources=false&saveResult=true&maxAge=0&screenshot=true",
     );
     expect(readResponseText).toHaveBeenCalledWith(expect.any(Response), { maxBytes: 25_000_000 });
     expect(result.screenshot).toEqual({ data: "iVBORw0KGgoAAAANSUhEUg==", mimeType: "image/png" });
@@ -256,34 +273,38 @@ describe("MrScraper Scrape HTML requests", () => {
     const result = await runMrScraperFetchHtml({
       cfg: config,
       url: "https://example.com",
-      screenshot: "top",
+      screenshot: true,
     });
 
     expect(result.screenshot).toEqual({ data: "/9j/4AAQSkZJRg==", mimeType: "image/jpeg" });
   });
 
-  it.each(["full", "top", "100x100", "3840x3840", "1280x800", "1280x800-25", "1920x1080-300"])(
-    "accepts the screenshot %s",
-    async (screenshot) => {
-      await runMrScraperFetchHtml({ cfg: config, url: "https://example.com", screenshot });
+  it("returns a JSON page as the page body when no screenshot is requested", async () => {
+    request.mockImplementation(async (_options, handle) =>
+      handle({ response: Response.json({ cookies: { session: "abc123" } }) }),
+    );
 
-      expect(new URL(request.mock.calls[0]?.[0].url).searchParams.get("screenshot")).toBe(screenshot);
-    },
-  );
+    const result = await runMrScraperFetchHtml({
+      cfg: config,
+      url: "https://httpbin.org/cookies",
+      cookies: "session=abc123",
+    });
+
+    expect(result.text).toBe('UNTRUSTED({"cookies":{"session":"abc123"}})');
+    expect(result).not.toHaveProperty("screenshot");
+  });
 
   it.each([
-    ["screenshot", { screenshot: "side" }],
-    ["screenshot", { screenshot: "99x1080" }],
-    ["screenshot", { screenshot: "1280x3841" }],
-    ["screenshot", { screenshot: "1280x800-24" }],
-    ["screenshot", { screenshot: "1280x800-301" }],
     ["geoCode", { geoCode: "usa" }],
     ["timeout", { timeout: 0 }],
     ["timeout", { timeout: 331 }],
     ["maxAge", { maxAge: -1 }],
     ["maxAge", { maxAge: 604_800_001 }],
     ["maxRetries", { maxRetries: -1 }],
+    ["tokenCap", { tokenCap: -1 }],
+    ["tokenCap", { tokenCap: 1.5 }],
     ["waitForSelector", { waitForSelector: "x".repeat(501) }],
+    ["cookies", { cookies: " " }],
     ["url", { url: "example.com" }],
     ["url", { url: "ftp://example.com/file" }],
   ])("rejects an invalid %s before calling the API", async (name, input) => {
@@ -303,12 +324,12 @@ describe("MrScraper Scrape Markdown requests", () => {
     );
   });
 
-  it("sends the url, maxAge 0 and the fixed values when nothing else is set", async () => {
+  it("sends the url, the defaults and the fixed values, in order, when nothing else is set", async () => {
     const result = await runMrScraperScrapeMarkdown({ cfg: config, url: "https://example.com" });
 
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&maxAge=0&markdown=true&html=false&screenshot=false&saveResult=true",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&markdown=true&html=false&screenshot=false&timeout=300&warmStart=false&blockResources=false&saveResult=true&maxAge=0",
     );
     expect(options.init).toEqual({ headers: { "x-api-token": "test-token" } });
     expect(options.timeoutSeconds).toBe(330);
@@ -319,23 +340,26 @@ describe("MrScraper Scrape Markdown requests", () => {
     });
   });
 
-  it("sends every input that is set, in the documented order, and waits timeout + 30 seconds", async () => {
+  it("sends every input that is set, in the spec order, and waits timeout + 30 seconds", async () => {
     await runMrScraperScrapeMarkdown({
       cfg: config,
       url: "https://example.com/docs",
-      browserRendering: true,
+      browserRendering: false,
       timeout: 90,
-      geoCode: "DE",
       warmStart: false,
       blockResources: true,
       waitForSelector: "main",
+      geoCode: "DE",
       maxAge: 3_600_000,
       maxRetries: 0,
+      tokenCap: 0,
+      cookies: "lang=en",
     });
 
+    // waitForSelector sends browserRendering=true even though false was chosen.
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fdocs&browserRendering=true&timeout=90&geoCode=de&warmStart=false&blockResources=true&waitForSelector=main&maxAge=3600000&maxRetries=0&markdown=true&html=false&screenshot=false&saveResult=true",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fdocs&markdown=true&html=false&screenshot=false&browserRendering=true&timeout=90&warmStart=false&blockResources=true&waitForSelector=main&geoCode=de&saveResult=true&tokenCap=0&maxAge=3600000&maxRetries=0&cookies=lang%3Den",
     );
     expect(options.timeoutSeconds).toBe(120);
   });
@@ -357,13 +381,15 @@ describe("MrScraper Scrape Markdown requests", () => {
     await runMrScraperScrapeMarkdown({ cfg, url: "https://example.com" });
 
     expect(request.mock.calls[0]?.[0].url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&maxAge=0&markdown=true&html=false&screenshot=false&saveResult=true",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&markdown=true&html=false&screenshot=false&timeout=300&warmStart=false&blockResources=false&saveResult=true&maxAge=0",
     );
   });
 
   it.each([
     ["geoCode", { geoCode: "gbr" }],
     ["timeout", { timeout: 331 }],
+    ["tokenCap", { tokenCap: -1 }],
+    ["cookies", { cookies: "" }],
     ["url", { url: "example.com/docs" }],
   ])("rejects an invalid %s before calling the API", async (name, input) => {
     await expect(
@@ -380,12 +406,12 @@ describe("MrScraper Get Screenshot requests", () => {
     );
   });
 
-  it("asks for a full-page screenshot with maxAge 0 and the fixed values when nothing else is set", async () => {
+  it("asks for a full-page screenshot with the defaults and the fixed values, in order, when nothing else is set", async () => {
     const result = await runMrScraperGetScreenshot({ cfg: config, url: "https://example.com" });
 
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&screenshot=full&maxAge=0&browserRendering=true&html=false&markdown=false&saveResult=true",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&screenshot=full&html=false&markdown=false&browserRendering=true&timeout=300&saveResult=true&maxAge=0",
     );
     expect(options.init).toEqual({ headers: { "x-api-token": "test-token" } });
     expect(options.timeoutSeconds).toBe(330);
@@ -397,26 +423,37 @@ describe("MrScraper Get Screenshot requests", () => {
     });
   });
 
-  it("sends every input that is set, in the documented order, and waits timeout + 30 seconds", async () => {
+  it("sends every input that is set, in the spec order, and waits timeout + 30 seconds", async () => {
     await runMrScraperGetScreenshot({
       cfg: config,
       url: "https://example.com",
       screenshot: "1280x800-75",
       timeout: 60,
-      geoCode: "GB",
       waitForSelector: "#hero",
+      geoCode: "GB",
       maxAge: 0,
       maxRetries: 3,
+      tokenCap: 1000,
+      cookies: "session=abc123",
     });
 
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&screenshot=1280x800-75&timeout=60&geoCode=gb&waitForSelector=%23hero&maxAge=0&maxRetries=3&browserRendering=true&html=false&markdown=false&saveResult=true",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&screenshot=1280x800-75&html=false&markdown=false&browserRendering=true&timeout=60&waitForSelector=%23hero&geoCode=gb&saveResult=true&tokenCap=1000&maxAge=0&maxRetries=3&cookies=session%3Dabc123",
     );
     expect(options.timeoutSeconds).toBe(90);
   });
 
-  it.each(["4000x800", "1280x800-301", "page"])(
+  it.each(["full", "top", "100x100", "3840x3840", "1280x800", "1280x800-25", "1920x1080-300"])(
+    "accepts the screenshot area %s",
+    async (screenshot) => {
+      await runMrScraperGetScreenshot({ cfg: config, url: "https://example.com", screenshot });
+
+      expect(new URL(request.mock.calls[0]?.[0].url).searchParams.get("screenshot")).toBe(screenshot);
+    },
+  );
+
+  it.each(["side", "page", "99x1080", "4000x800", "1280x3841", "1280x800-24", "1280x800-301"])(
     "rejects the screenshot area %s before calling the API",
     async (screenshot) => {
       await expect(
@@ -465,9 +502,11 @@ describe("MrScraper Scrape Brand requests", () => {
 });
 
 describe("MrScraper Scrape JSON requests", () => {
-  const defaultQuery = "html=true&screenshot=false&maxAge=0&agent=general&saveResult=true";
+  // The fields after url, prompt and agent: the query string of a GET and of a POST alike.
+  const settingsQuery =
+    "html=true&timeout=300&warmStart=false&blockResources=false&saveResult=true&maxAge=0&screenshot=false";
 
-  it("sends html true, screenshot false, maxAge 0 and the fixed values when nothing else is set", async () => {
+  it("sends the default prompt, the defaults and the fixed values, in order, when nothing else is set", async () => {
     request.mockImplementation(async (_options, handle) =>
       handle({
         response: Response.json({ data: { title: "Example Domain" }, html: "<html></html>" }),
@@ -477,7 +516,9 @@ describe("MrScraper Scrape JSON requests", () => {
     const result = await runMrScraperScrapeJson({ cfg: config, url: "https://example.com" });
 
     const options = request.mock.calls[0]?.[0];
-    expect(options.url).toBe(`https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&${defaultQuery}`);
+    expect(options.url).toBe(
+      `https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&prompt=Extract+all+data+as+complete+as+possible.&agent=general&${settingsQuery}`,
+    );
     expect(options.init).toEqual({ headers: { "x-api-token": "test-token" } });
     expect(options.timeoutSeconds).toBe(330);
     expect(result).toMatchObject({
@@ -488,7 +529,7 @@ describe("MrScraper Scrape JSON requests", () => {
     expect(result).not.toHaveProperty("screenshot");
   });
 
-  it("sends every input that is set, in the documented order, and returns the screenshot", async () => {
+  it("sends every input that is set, in the spec order, and returns the screenshot", async () => {
     request.mockImplementation(async (_options, handle) =>
       handle({ response: Response.json({ data: { price: "$10" }, screenshot: "/9j/4AAQSkZJRg==" }) }),
     );
@@ -498,20 +539,22 @@ describe("MrScraper Scrape JSON requests", () => {
       url: "https://example.com/item",
       prompt: "title and price",
       html: false,
-      screenshot: true,
-      browserRendering: true,
-      waitForSelector: ".price",
+      browserRendering: false,
+      timeout: 200,
       warmStart: true,
       blockResources: false,
-      timeout: 200,
+      waitForSelector: ".price",
       geoCode: "SG",
       maxAge: 60_000,
       maxRetries: 2,
+      screenshot: true,
+      tokenCap: 300,
     });
 
+    // waitForSelector sends browserRendering=true even though false was chosen.
     const options = request.mock.calls[0]?.[0];
     expect(options.url).toBe(
-      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fitem&prompt=title+and+price&html=false&screenshot=true&browserRendering=true&waitForSelector=.price&warmStart=true&blockResources=false&timeout=200&geoCode=sg&maxAge=60000&maxRetries=2&agent=general&saveResult=true",
+      "https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com%2Fitem&prompt=title+and+price&agent=general&html=false&browserRendering=true&timeout=200&warmStart=true&blockResources=false&waitForSelector=.price&geoCode=sg&saveResult=true&tokenCap=300&maxAge=60000&maxRetries=2&screenshot=true",
     );
     expect(options.timeoutSeconds).toBe(230);
     expect(readResponseText).toHaveBeenCalledWith(expect.any(Response), { maxBytes: 25_000_000 });
@@ -519,9 +562,24 @@ describe("MrScraper Scrape JSON requests", () => {
     expect(result.response).toBe('UNTRUSTED({"data":{"price":"$10"}})');
   });
 
+  it.each([
+    [{}, null],
+    [{ browserRendering: false }, "false"],
+    [{ screenshot: true }, null],
+    [{ browserRendering: false, waitForSelector: ".price" }, "true"],
+  ])("sends browserRendering for %j as %s", async (input, browserRendering) => {
+    request.mockImplementation(async (_options, handle) => handle({ response: Response.json({ data: {} }) }));
+
+    await runMrScraperScrapeJson({ cfg: config, url: "https://example.com", ...input });
+
+    expect(new URL(request.mock.calls[0]?.[0].url).searchParams.get("browserRendering")).toBe(
+      browserRendering,
+    );
+  });
+
   it("keeps GET up to 8,000 URL characters and sends url, prompt and agent in a POST body above", async () => {
     request.mockImplementation(async (_options, handle) => handle({ response: Response.json({ data: {} }) }));
-    const emptyPromptUrl = `https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&prompt=&${defaultQuery}`;
+    const emptyPromptUrl = `https://api.mrscraper.com/?url=https%3A%2F%2Fexample.com&prompt=&agent=general&${settingsQuery}`;
     const fitting = "x".repeat(8_000 - emptyPromptUrl.length);
     const longer = `${fitting}x`;
 
@@ -531,9 +589,7 @@ describe("MrScraper Scrape JSON requests", () => {
     const [get, post] = request.mock.calls.map(([options]) => options);
     expect(get.url).toHaveLength(8_000);
     expect(get.init).toEqual({ headers: { "x-api-token": "test-token" } });
-    expect(post.url).toBe(
-      "https://api.mrscraper.com/?html=true&screenshot=false&maxAge=0&saveResult=true",
-    );
+    expect(post.url).toBe(`https://api.mrscraper.com/?${settingsQuery}`);
     expect(post.init).toEqual({
       method: "POST",
       headers: { "content-type": "application/json", "x-api-token": "test-token" },
@@ -559,7 +615,7 @@ describe("MrScraper web search", () => {
     { rank: 4, title: "Third", url: "https://example.net/c", description: "Three" },
   ];
 
-  it("sends a websearch GET with only the query when nothing else is set", async () => {
+  it("sends a websearch GET with the query and numResults 10 when nothing else is set, and waits 120 seconds", async () => {
     request.mockImplementation(async (_options, handle) =>
       handle({ response: searchResponse(results) }),
     );
@@ -567,12 +623,14 @@ describe("MrScraper web search", () => {
     const result = await runMrScraperWebSearch({ cfg: config, query: "  mrscraper  " });
 
     const options = request.mock.calls[0]?.[0];
-    expect(options.url).toBe("https://api.mrscraper.com/?action=websearch&query=mrscraper");
+    expect(options.url).toBe(
+      "https://api.mrscraper.com/?action=websearch&query=mrscraper&numResults=10",
+    );
     expect(options.init).toEqual({
       method: "GET",
       headers: { accept: "application/json", "x-api-token": "test-token" },
     });
-    expect(options.timeoutSeconds).toBe(60);
+    expect(options.timeoutSeconds).toBe(120);
     expect(result).toMatchObject({
       query: "mrscraper",
       provider: "mrscraper",
@@ -617,13 +675,13 @@ describe("MrScraper web search", () => {
     request.mockImplementation(async (_options, handle) => handle({ response: searchResponse([]) }));
     const cfg = {
       plugins: {
-        entries: { mrscraper: { config: { apiToken: "test-token", webSearch: { timeoutSeconds: 120 } } } },
+        entries: { mrscraper: { config: { apiToken: "test-token", webSearch: { timeoutSeconds: 45 } } } },
       },
     };
 
     await runMrScraperWebSearch({ cfg, query: "q" });
 
-    expect(request.mock.calls[0]?.[0].timeoutSeconds).toBe(120);
+    expect(request.mock.calls[0]?.[0].timeoutSeconds).toBe(45);
   });
 
   it("sends the requested country, else the configured one, else no country", async () => {

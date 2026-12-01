@@ -28,7 +28,7 @@
     },
     "webSearch.timeoutSeconds": {
       "label": "Web Search Timeout",
-      "help": "Seconds to wait for a MrScraper web search (default 60)."
+      "help": "Seconds to wait for a MrScraper web search (default 120)."
     }
   },
   "contracts": {

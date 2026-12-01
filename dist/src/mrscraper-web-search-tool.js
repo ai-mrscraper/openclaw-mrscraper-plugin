@@ -3,18 +3,19 @@ import { jsonResult, readNumberParam, readStringParam, } from "openclaw/plugin-s
 import { runMrScraperWebSearch } from "./mrscraper-client.js";
 const MrScraperWebSearchToolSchema = Type.Object({
     query: Type.String({
-        description: "The search query, from 1 to 1000 characters.",
+        description: "Search query text, trimmed before sending, containing 1 to 1000 characters.",
         minLength: 1,
         maxLength: 1000,
     }),
     country: Type.Optional(Type.String({
-        description: "Two-letter country code to run the search from. Defaults to the United States.",
+        description: "Two-letter country code to search from, sent in lowercase.",
         pattern: "^[A-Za-z]{2}$",
     })),
     numResults: Type.Optional(Type.Integer({
-        description: "How many results to return, from 10 to 100. The search may return fewer. Defaults to 10.",
+        description: "Number of search results to request, as an integer from 10 to 100. Fewer results may be returned.",
         minimum: 10,
         maximum: 100,
+        default: 10,
     })),
 }, { additionalProperties: false });
 export function createMrScraperWebSearchTool(api) {

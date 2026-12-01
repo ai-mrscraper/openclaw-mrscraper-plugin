@@ -6,15 +6,15 @@ import { runMrScraperWebSearch } from "./mrscraper-client.js";
 
 type WebSearchProviderPlugin = Parameters<OpenClawPluginApi["registerWebSearchProvider"]>[0];
 
-// OpenClaw's web_search contract returns 1 to 10 results, 5 by default. The API returns up to 10
-// when numResults is left out, so the provider sends no numResults and keeps the first `count`.
+// OpenClaw's web_search contract returns 1 to 10 results, 5 by default. The provider requests
+// MrScraper's default of 10 results and keeps the first `count`.
 const DEFAULT_SEARCH_COUNT = 5;
 const MAX_SEARCH_COUNT = 10;
 
 const MrScraperWebSearchSchema = Type.Object(
   {
     query: Type.String({
-      description: "The search query, from 1 to 1000 characters.",
+      description: "Search query text, trimmed before sending, containing 1 to 1000 characters.",
       minLength: 1,
       maxLength: 1000,
     }),
@@ -27,8 +27,7 @@ const MrScraperWebSearchSchema = Type.Object(
     ),
     country: Type.Optional(
       Type.String({
-        description:
-          "Two-letter country code to run the search from. Defaults to the United States.",
+        description: "Two-letter country code to search from, sent in lowercase.",
         pattern: "^[A-Za-z]{2}$",
       }),
     ),
