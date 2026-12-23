@@ -29,7 +29,6 @@ export function createMrScraperWebFetchProvider(): WebFetchProviderPlugin {
     placeholder: "atk_...",
     signupUrl: "https://mrscraper.com/",
     docsUrl: "https://mrscraper.com/",
-    autoDetectOrder: 60,
     credentialPath: "plugins.entries.mrscraper.config.apiToken",
     inactiveSecretPaths: ["plugins.entries.mrscraper.config.apiToken"],
     getCredentialValue: (fetchConfig) => {
